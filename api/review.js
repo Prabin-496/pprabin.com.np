@@ -49,10 +49,24 @@ async function gradeCard(deck, config, body, res) {
 
   const now = new Date();
   const wasNew = card.type === 'new';
+  const questionType = str(body.questionType);
+  const mistakeType = str(body.mistakeType);
+  const correct = rating === 'good' || rating === 'easy';
+  const selectedAnswer = str(body.selectedAnswer);
 
   // Snapshot the scheduling fields so undo can put them back exactly.
   const before = pickSchedulingFields(card);
-  const updated = { ...card, ...answerCard(card, rating, config, now) };
+  const scheduled = answerCard(card, rating, config, now);
+  const updated = {
+    ...card,
+    ...scheduled,
+    ...applyMistakeStats(card, {
+      questionType,
+      mistakeType,
+      correct,
+      selectedAnswer,
+    }),
+  };
 
   await putCard(updated);
   await logReview({
@@ -67,6 +81,10 @@ async function gradeCard(deck, config, body, res) {
     timeTakenMs: Number(body.timeTakenMs) || 0,
     wasNew,
     before,
+    questionType: questionType || undefined,
+    mistakeType: mistakeType || undefined,
+    correct,
+    selectedAnswer: selectedAnswer || undefined,
   });
   await bumpCounts(deck.deckId, { isNew: wasNew });
 
@@ -88,8 +106,49 @@ async function gradeCard(deck, config, body, res) {
       due: updated.due,
       queue: updated.queue,
       isLeech: Boolean(updated.isLeech),
+      mistakeType: updated.lastMistakeType || null,
+      mastery: masteryLabel(updated),
     },
   });
+}
+
+function str(value) {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** Persist per-skill accuracy without requiring a schema migration. */
+function applyMistakeStats(card, { questionType, mistakeType, correct, selectedAnswer }) {
+  const patch = {
+    lastQuestionType: questionType || card.lastQuestionType || null,
+  };
+
+  if (mistakeType) {
+    const stats = { ...(card.mistakeStats || {}) };
+    const bucket = { right: 0, wrong: 0, ...(stats[mistakeType] || {}) };
+    if (correct) bucket.right += 1;
+    else bucket.wrong += 1;
+    stats[mistakeType] = bucket;
+    patch.mistakeStats = stats;
+    if (!correct) patch.lastMistakeType = mistakeType;
+    else if (card.lastMistakeType === mistakeType) patch.lastMistakeType = null;
+  }
+
+  if (!correct && selectedAnswer) {
+    const confused = new Set(Array.isArray(card.confusedWith) ? card.confusedWith : []);
+    confused.add(selectedAnswer);
+    patch.confusedWith = [...confused].slice(-12);
+  }
+
+  return patch;
+}
+
+function masteryLabel(card) {
+  if (card.queue === 'new' || card.type === 'new') return 'new';
+  if (card.type === 'learn' || card.type === 'relearn') return 'learning';
+  if ((card.lapses || 0) >= 3 || (card.ivl || 0) < 3) return 'familiar';
+  if ((card.ivl || 0) < 21) return 'reviewing';
+  if ((card.ivl || 0) < 90) return 'strong';
+  return 'mastered';
 }
 
 async function undoLast(deck, config, res) {
@@ -136,6 +195,12 @@ async function undoLast(deck, config, res) {
 }
 
 function pickSchedulingFields(card) {
-  const { type, queue, due, ivl, ease, reps, lapses, left, pos, tags, isLeech, lastReviewedAt } = card;
-  return { type, queue, due, ivl, ease, reps, lapses, left, pos, tags, isLeech, lastReviewedAt };
+  const {
+    type, queue, due, ivl, ease, reps, lapses, left, pos, tags, isLeech, lastReviewedAt,
+    mistakeStats, lastMistakeType, lastQuestionType, confusedWith,
+  } = card;
+  return {
+    type, queue, due, ivl, ease, reps, lapses, left, pos, tags, isLeech, lastReviewedAt,
+    mistakeStats, lastMistakeType, lastQuestionType, confusedWith,
+  };
 }

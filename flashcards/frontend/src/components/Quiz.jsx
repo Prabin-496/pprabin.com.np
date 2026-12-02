@@ -17,6 +17,7 @@ export default function Quiz({ deck, guard, onDeckChanged, onSwitchMode }) {
   const [busy, setBusy] = useState(false);
   const [streak, setStreak] = useState(0);
   const [tally, setTally] = useState({ right: 0, wrong: 0 });
+  const [sessionLog, setSessionLog] = useState([]);
   const [loadError, setLoadError] = useState('');
   const [saveError, setSaveError] = useState('');
 
@@ -44,10 +45,22 @@ export default function Quiz({ deck, guard, onDeckChanged, onSwitchMode }) {
     async (index) => {
       if (picked !== null || busy || !state?.quiz) return;
       const correct = index === state.quiz.answerIndex;
+      const selected = state.quiz.options[index]?.text || '';
       setPicked(index);
       setSaveError('');
       setStreak((s) => (correct ? s + 1 : 0));
       setTally((t) => ({ right: t.right + (correct ? 1 : 0), wrong: t.wrong + (correct ? 0 : 1) }));
+      setSessionLog((log) => [
+        ...log,
+        {
+          expression: state.card.expression,
+          meaning: state.card.meaning,
+          correct,
+          mistakeType: state.quiz.mistakeType,
+          questionType: state.quiz.type,
+          wasNew: state.card.type === 'new',
+        },
+      ]);
 
       setBusy(true);
       try {
@@ -57,6 +70,9 @@ export default function Quiz({ deck, guard, onDeckChanged, onSwitchMode }) {
             cardId: state.card.cardId,
             rating: correct ? 'good' : 'again',
             mode: 'quiz',
+            questionType: state.quiz.type,
+            mistakeType: state.quiz.mistakeType,
+            selectedAnswer: selected,
           })
         );
         // Hold the feedback on screen; `next` advances to the queued question.
@@ -134,14 +150,45 @@ export default function Quiz({ deck, guard, onDeckChanged, onSwitchMode }) {
   const { quiz, card, counts } = state;
 
   if (!card || !quiz) {
+    const introduced = sessionLog.filter((e) => e.wasNew && e.correct);
+    const strengthened = sessionLog.filter((e) => !e.wasNew && e.correct);
+    const needsReview = sessionLog.filter((e) => !e.correct);
+    const mistakeTypes = [...new Set(needsReview.map((e) => e.mistakeType).filter(Boolean))];
+
     return (
-      <div className="done-card">
-        <h2>All done for today</h2>
-        <p className="muted">
-          {tally.right + tally.wrong > 0
-            ? `${tally.right} right · ${tally.wrong} wrong this session.`
-            : 'Nothing is due in this deck right now.'}
-        </p>
+      <div className="done-card session-recap">
+        <h2>Session recap</h2>
+        {tally.right + tally.wrong === 0 ? (
+          <p className="muted">Nothing is due in this deck right now.</p>
+        ) : (
+          <>
+            <p className="muted">
+              {tally.right} right · {tally.wrong} wrong this session.
+            </p>
+            <ul className="recap-list">
+              <li>
+                <strong>Learned</strong>
+                <span>{introduced.length ? introduced.map((e) => e.expression).join(' · ') : '—'}</span>
+              </li>
+              <li>
+                <strong>Strengthened</strong>
+                <span>{strengthened.length ? `${strengthened.length} cards` : '—'}</span>
+              </li>
+              <li>
+                <strong>Needs review</strong>
+                <span>{needsReview.length ? needsReview.map((e) => e.expression).join(' · ') : '—'}</span>
+              </li>
+              <li>
+                <strong>Mistake focus</strong>
+                <span>{mistakeTypes.length ? mistakeTypes.join(', ') : '—'}</span>
+              </li>
+              <li>
+                <strong>Tomorrow</strong>
+                <span>Weak and overdue cards will return first.</span>
+              </li>
+            </ul>
+          </>
+        )}
         <div className="row-gap">
           <button type="button" className="btn" onClick={load}>Check again</button>
           <button type="button" className="btn" onClick={onSwitchMode}>Classic cards</button>

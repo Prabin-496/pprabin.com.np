@@ -37,7 +37,11 @@ export async function buildQueueState(deck, config, now = new Date(), { excludeC
   // appear in its old queue. Drop it rather than showing it twice in a row.
   const notJustAnswered = (c) => c.cardId !== excludeCardId;
   const learning = [...learn, ...relearn].filter(notJustAnswered).sort(byDue);
-  const reviews = reviewDue.filter(notJustAnswered).slice(0, revLeft);
+  // Weakness-first among due reviews: high-lapse / recently-missed cards rise.
+  const reviews = reviewDue
+    .filter(notJustAnswered)
+    .sort(byWeakness)
+    .slice(0, revLeft);
 
   const counts = {
     new: newLeft,
@@ -101,4 +105,20 @@ async function peekLearnAhead(deckId, now) {
 
 function byDue(a, b) {
   return String(a.due || '').localeCompare(String(b.due || ''));
+}
+
+/** Prefer overdue weak cards, then recently mistaken ones, then older due. */
+function byWeakness(a, b) {
+  const score = (card) => {
+    const lapses = Number(card.lapses) || 0;
+    const wrongTotal = Object.values(card.mistakeStats || {}).reduce(
+      (sum, bucket) => sum + (Number(bucket?.wrong) || 0),
+      0
+    );
+    const weakBoost = card.lastMistakeType ? 8 : 0;
+    return lapses * 10 + wrongTotal * 3 + weakBoost;
+  };
+  const diff = score(b) - score(a);
+  if (diff !== 0) return diff;
+  return byDue(a, b);
 }

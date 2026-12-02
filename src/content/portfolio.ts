@@ -41,13 +41,15 @@ export const profile = {
     linkedin: 'https://www.linkedin.com/in/prabin-parajuli-techie496/',
     instagram: 'https://www.instagram.com/prabi.jp/',
     photography: 'https://www.instagram.com/prabininthecity/',
+    credly: 'https://www.credly.com/users/prabin-parajuli.d783373d',
+    skillBuilder: 'https://skillsprofile.skillbuilder.aws/user/prabin/certification-badges',
   },
 };
 
 /** Headline numbers for the hero — scannable proof, not decoration. */
 export const heroStats = [
   { value: '5+', label: 'Years building for production' },
-  { value: 'AWS', label: 'Infrastructure & operations focus' },
+  { value: '2 AWS', label: 'Cloud Practitioner + AI Practitioner' },
   { value: 'JP', label: 'Based in Japan, work-ready' },
 ];
 

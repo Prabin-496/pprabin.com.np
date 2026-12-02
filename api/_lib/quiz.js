@@ -1,13 +1,14 @@
 /**
- * Multiple-choice question builder — the Duolingo-style layer over the
+ * Multiple-choice / cloze question builder — the active-recall layer over the
  * existing SM-2 scheduler.
  *
- * The scheduler still decides *when* a card comes back. This module only
- * decides *how* it is asked: a prompt plus four options drawn from other
- * cards in the same deck, so the wrong answers are plausible.
+ * The scheduler still decides *when* a card comes back. This module decides
+ * *how* it is asked: meaning, production, reading, or cloze, with distractors
+ * biased toward known confusable vocabulary when available.
  */
 
 import { queryQueue } from './repo.js';
+import { confusableFor, isConfusablePair } from './confusable.js';
 
 const OPTION_COUNT = 4;
 
@@ -21,54 +22,94 @@ function hasDistinctReading(card) {
   return Boolean(card.reading) && card.reading !== card.expression;
 }
 
+function canCloze(card) {
+  const sentence = String(card.exampleSentence || '');
+  const expression = String(card.expression || '');
+  return Boolean(expression) && sentence.includes(expression);
+}
+
+function clozeSentence(card) {
+  const expression = String(card.expression || '');
+  return String(card.exampleSentence || '').replace(expression, '＿＿');
+}
+
 function questionTypesFor(card) {
   if (isKanaCard(card)) return ['kana_to_romaji', 'romaji_to_kana'];
 
   const types = ['meaning', 'production'];
   if (hasDistinctReading(card)) types.push('reading');
+  if (canCloze(card)) types.push('cloze');
   return types;
 }
 
 const SPECS = {
-  // Show the Japanese, pick the English.
   meaning: {
-    instruction: 'What does this mean?',
+    instruction: 'この言葉の意味は？',
     prompt: (c) => ({ main: c.expression, sub: c.reading || '' }),
     option: (c) => c.meaning,
+    mistakeType: 'meaning',
   },
-  // Show the English, pick the Japanese.
   production: {
-    instruction: 'Which word means this?',
+    instruction: '次の意味を表す言葉は？',
     prompt: (c) => ({ main: c.meaning, sub: '' }),
     option: (c) => c.expression,
     optionSub: (c) => c.reading || '',
+    mistakeType: 'production',
   },
-  // Show the kanji, pick the kana reading.
   reading: {
-    instruction: 'How is this read?',
+    instruction: 'この漢字の読み方は？',
     prompt: (c) => ({ main: c.expression, sub: '' }),
     option: (c) => c.reading,
+    mistakeType: 'reading',
+  },
+  cloze: {
+    instruction: '空欄に入る言葉は？',
+    prompt: (c) => ({ main: clozeSentence(c), sub: c.exampleMeaning || '' }),
+    option: (c) => c.expression,
+    optionSub: (c) => c.reading || '',
+    mistakeType: 'context',
   },
   kana_to_romaji: {
-    instruction: 'Which sound is this?',
+    instruction: 'この文字の読みは？',
     prompt: (c) => ({ main: c.expression, sub: '' }),
     option: (c) => c.romaji,
+    mistakeType: 'reading',
   },
   romaji_to_kana: {
-    instruction: 'Which character makes this sound?',
+    instruction: 'この音の文字は？',
     prompt: (c) => ({ main: c.romaji, sub: '' }),
     option: (c) => c.expression,
+    mistakeType: 'production',
   },
 };
 
 /**
- * Bias the question type toward whatever the card has been failed on, and
- * toward recognition early in a card's life (production is harder).
+ * Prefer question types the learner recently failed, and avoid asking the
+ * exact same type twice in a row when alternatives exist.
  */
 function chooseType(card, rng) {
   const types = questionTypesFor(card);
-  if (card.reps < 2) return types[0];
-  return types[Math.floor(rng() * types.length)];
+  if (!types.length) return 'meaning';
+
+  const weak = card.lastMistakeType;
+  const matchWeak = types.find((t) => SPECS[t]?.mistakeType === weak);
+  if (matchWeak && card.reps >= 1 && rng() < 0.55) return matchWeak;
+
+  // Early life: recognition before production.
+  if (card.reps < 2) {
+    if (types.includes('meaning')) return 'meaning';
+    return types[0];
+  }
+
+  // After a few reps, prefer production / cloze more often.
+  if (card.reps >= 4) {
+    const hard = types.filter((t) => t === 'production' || t === 'cloze' || t === 'reading');
+    if (hard.length && rng() < 0.65) return hard[Math.floor(rng() * hard.length)];
+  }
+
+  const last = card.lastQuestionType;
+  const pool = types.length > 1 ? types.filter((t) => t !== last) : types;
+  return pool[Math.floor(rng() * pool.length)];
 }
 
 export async function buildQuiz(card, deckId, { rng = Math.random } = {}) {
@@ -77,11 +118,17 @@ export async function buildQuiz(card, deckId, { rng = Math.random } = {}) {
 
   const pool = await samplePool(deckId, card.cardId);
   const correct = spec.option(card);
+  const preferred = confusableFor(card.expression);
 
-  // Distractors must be non-empty and textually distinct from the answer.
+  // Prefer confusable siblings as distractors when they exist in the pool.
+  const ranked = [
+    ...pool.filter((c) => preferred.includes(c.expression)),
+    ...pool.filter((c) => !preferred.includes(c.expression)),
+  ];
+
   const seen = new Set([normalise(correct)]);
   const distractors = [];
-  for (const other of shuffle(pool, rng)) {
+  for (const other of ranked) {
     if (distractors.length >= OPTION_COUNT - 1) break;
     const text = spec.option(other);
     if (!text) continue;
@@ -89,6 +136,23 @@ export async function buildQuiz(card, deckId, { rng = Math.random } = {}) {
     if (seen.has(key)) continue;
     seen.add(key);
     distractors.push(other);
+  }
+
+  // If the pool lacked confusable siblings, still surface the known lookalikes
+  // as plain-text distractors so discrimination practice can happen.
+  if (distractors.length < OPTION_COUNT - 1 && (type === 'production' || type === 'cloze')) {
+    for (const word of preferred) {
+      if (distractors.length >= OPTION_COUNT - 1) break;
+      const key = normalise(word);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      distractors.push({
+        cardId: `confusable:${word}`,
+        expression: word,
+        reading: '',
+        meaning: '',
+      });
+    }
   }
 
   const entries = shuffle(
@@ -101,14 +165,15 @@ export async function buildQuiz(card, deckId, { rng = Math.random } = {}) {
 
   return {
     type,
+    mistakeType: spec.mistakeType,
     instruction: spec.instruction,
     prompt: spec.prompt(card),
     options: entries.map((e) => ({
       text: e.text,
       sub: spec.optionSub ? spec.optionSub(e.card) : '',
+      confusable: !e.correct && isConfusablePair(card.expression, e.card.expression || e.text),
     })),
     answerIndex: entries.findIndex((e) => e.correct),
-    // Shown after answering, so the full card is always reinforced.
     reveal: {
       expression: card.expression,
       reading: card.reading || '',
@@ -117,6 +182,7 @@ export async function buildQuiz(card, deckId, { rng = Math.random } = {}) {
       mnemonic: card.mnemonic || '',
       exampleSentence: card.exampleSentence || '',
       exampleMeaning: card.exampleMeaning || '',
+      confusable: preferred,
     },
   };
 }

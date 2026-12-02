@@ -11,9 +11,10 @@ const SOCIALS = [
 /** Same-page destinations worth a direct link from the footer. */
 const RESOURCES = [
   { href: '#certificates', label: 'Certificates' },
+  { href: profile.links.skillBuilder, label: 'AWS Skill Builder', external: true },
+  { href: profile.links.credly, label: 'Credly badges', external: true },
   { href: '#faq', label: 'Who is Prabin?' },
   { href: '#experience', label: 'Experience' },
-  { href: '#projects', label: 'Projects' },
 ];
 
 const TOOLS = [
@@ -65,6 +66,9 @@ export default function Footer() {
                 <li key={item.href}>
                   <a
                     href={item.href}
+                    {...('external' in item && item.external
+                      ? { target: '_blank', rel: 'noreferrer' }
+                      : {})}
                     className="text-sm transition hover:opacity-80"
                     style={{ color: item.href === '#certificates' ? 'var(--accent)' : 'var(--ink-soft)' }}
                   >

@@ -109,7 +109,7 @@ const ja: Dictionary = {
     },
     {
       q: 'どのような資格を持っていますか？',
-      a: 'AWS Academy Graduate（Cloud Foundations）を取得しています。加えて、クラウド、ネットワーク、Linux、プログラミング基礎、生成AIなど50以上の講座を修了しており、すべての修了証をポートフォリオ上で確認できます。',
+      a: 'AWS Certified Cloud PractitionerおよびAWS Certified AI Practitionerを取得しています。加えてAWS Academy Graduate（Cloud Foundations）のトレーニングバッジ、クラウド・ネットワーク・Linux・プログラミング基礎・生成AIなど50以上の講座修了証があります。CredlyおよびAWS Skill Builderで検証でき、すべての修了証はポートフォリオ上でも確認できます。',
     },
     {
       q: '対応可能な言語は？',
@@ -167,7 +167,7 @@ const ne: Dictionary = {
     },
     {
       q: 'उनीसँग कस्ता प्रमाणपत्र छन्?',
-      a: 'AWS Academy Graduate — Cloud Foundations, र क्लाउड, नेटवर्किङ, लिनक्स, प्रोग्रामिङ आधार तथा जेनेरेटिभ AI समेटिएका ५० भन्दा बढी पाठ्यक्रम पूरा गरेका छन्। सबै प्रमाणपत्र यही पोर्टफोलियोमा हेर्न सकिन्छ।',
+      a: 'AWS Certified Cloud Practitioner र AWS Certified AI Practitioner प्रमाणपत्र छन्, साथै AWS Academy Graduate — Cloud Foundations प्रशिक्षण ब्याज। क्लाउड, नेटवर्किङ, लिनक्स, प्रोग्रामिङ आधार तथा जेनेरेटिभ AI समेटिएका ५० भन्दा बढी पाठ्यक्रम पनि पूरा गरेका छन्। Credly र AWS Skill Builder मा प्रमाणित गर्न सकिन्छ।',
     },
     {
       q: 'उनी कुन भाषा बोल्छन्?',
